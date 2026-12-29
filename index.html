@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Maisonnée</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="view" tabindex="-1"></main>
+  <nav id="tabs" aria-label="Pages" hidden>
+    <button type="button" data-tab="today">Aujourd'hui</button>
+    <button type="button" data-tab="tasks">Tâches</button>
+    <button type="button" data-tab="house">Maison</button>
+  </nav>
+  <div id="toast" role="status" hidden>
+    <span id="toast-text"></span>
+    <button type="button" id="toast-undo">Annuler</button>
+  </div>
+  <dialog id="sheet"></dialog>
+  <dialog id="vote" class="full"></dialog>
+  <noscript>Maisonnée a besoin de JavaScript pour fonctionner.</noscript>
+  <script src="logic.js"></script>
+  <script src="dishes.js"></script>
+  <script src="app.js"></script>
+  <script src="vote.js"></script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Tests Maisonnée</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; margin: 2rem; }
+  .ko { color: #b3261e; font-weight: 600; }
+</style>
+<h1 id="summary">Tests en cours…</h1>
+<ul id="results"></ul>
+<script src="logic.js"></script>
+<script src="dishes.js"></script>
+<script>
+  let failures = 0;
+  let count = 0;
+  function check(name, actual, expected) {
+    const ok = JSON.stringify(actual) === JSON.stringify(expected);
+    count++;
+    if (!ok) failures++;
+    const item = document.createElement("li");
+    item.className = ok ? "ok" : "ko";
+    item.textContent = ok
+      ? `OK : ${name}`
+      : `ÉCHEC : ${name} (attendu ${JSON.stringify(expected)}, reçu ${JSON.stringify(actual)})`;
+    document.getElementById("results").append(item);
+  }
+
+  const task = (extra = {}) => ({
+    id: "t", name: "Test", every: "weekly", start: "2026-03-02", due: "2026-03-02",
+    who: ["a", "b", "c"], turn: "a", ...extra,
+  });
+  const pick = (t) => [t.due, t.turn];
+
+  // Dates
+  check("rythme : jour suivant", nextOccurrence("2026-03-01", "daily", "2026-03-01"), "2026-03-02");
+  check("rythme : départ futur conservé", nextOccurrence("2026-05-01", "weekly", "2026-03-01"), "2026-05-01");
+  check("rythme : hebdo malgré l'heure d'été", nextOccurrence("2026-03-25", "weekly", "2026-03-27"), "2026-04-01");
+  check("rythme : tous les 2 jours", nextOccurrence("2026-03-01", "twodays", "2026-03-04"), "2026-03-05");
+  check("rythme : le 31 passe au 28 février", nextOccurrence("2026-01-31", "monthly", "2026-01-31"), "2026-02-28");
+  check("rythme : puis revient au 31", nextOccurrence("2026-01-31", "monthly", "2026-02-28"), "2026-03-31");
+  check("rythme : changement d'année", nextOccurrence("2026-12-29", "monthly", "2026-12-29"), "2027-01-29");
+  check("date impossible refusée", [isDate("2026-02-30"), isDate("2026-02-28"), isDate("x"), isDate(null)], [false, true, false, false]);
+
+  // Tours
+  check("fait à temps", pick(completeTask(task(), "a", "2026-03-02")), ["2026-03-09", "b"]);
+  check("le dernier rend la main au premier", pick(completeTask(task({ turn: "c" }), "c", "2026-03-02")), ["2026-03-09", "a"]);
+  check("fait en retard : garde son jour", pick(completeTask(task(), "a", "2026-03-05")), ["2026-03-09", "b"]);
+  check("très en retard : un seul tour passé", pick(completeTask(task(), "a", "2026-03-20")), ["2026-03-23", "b"]);
+  check("fait en avance", pick(completeTask(task({ due: "2026-03-09" }), "a", "2026-03-06")), ["2026-03-16", "b"]);
+  check("dépannage : le tour reste", pick(completeTask(task(), "b", "2026-03-02")), ["2026-03-09", "a"]);
+  check("seul à tourner", pick(completeTask(task({ who: ["a"] }), "a", "2026-03-02")), ["2026-03-09", "a"]);
+  check("tâche sans personne", pick(completeTask(task({ who: [], turn: null }), null, "2026-03-02")), ["2026-03-09", null]);
+
+  // Membres
+  const home = { members: [{ id: "a" }, { id: "b" }, { id: "c" }], tasks: [task(), task({ who: ["a", "b"] })] };
+  check("nouveau membre : rejoint les tâches communes", addMember(home, { id: "d" }).tasks.map((t) => t.who.length), [4, 2]);
+  check("départ : le tour passe au suivant", removeMember(home, "a").tasks.map((t) => [t.who, t.turn]), [[["b", "c"], "b"], [["b"], "b"]]);
+  check("départ du dernier de la liste", removeMember({ members: [], tasks: [task({ turn: "c" })] }, "c").tasks[0].turn, "a");
+  check("départ du seul responsable", pick(removeMember({ members: [], tasks: [task({ who: ["a"] })] }, "a").tasks[0]), ["2026-03-02", null]);
+  check("départ de quelqu'un d'autre", removeMember(home, "b").tasks[0].turn, "a");
+
+  // Repas
+  const zero = () => 0;
+  const day = "2026-03-10";
+  const deck = (options, context = {}, dishes = DISHES) => buildDeck(dishes, context, day, options, zero);
+  const ids = (list) => list.map((d) => d.id);
+  const known = new Set(INGREDIENTS.flatMap((g) => g.items));
+  check("chaque ingrédient des plats peut être coché", DISHES.flatMap((d) => [...d.items, ...d.extra]).filter((i) => !known.has(i)), []);
+  check("aucun ingrédient cochable en double", new Set([...known].map(ingredientKey)).size, INGREDIENTS.flatMap((g) => g.items).length);
+  check("chaque ingrédient cochable sert à un plat", [...known].filter((k) => !DISHES.some((d) => [...d.items, ...d.extra].includes(k))), []);
+  check("paquet de 8 plats différents", new Set(ids(deck({}))).size, 8);
+  check("filtre rapide", deck({ quick: true }).every((d) => d.minutes <= 20), true);
+  check("filtre végétarien", deck({ veg: true }).every((d) => d.veg), true);
+  check("écritures différentes du même ingrédient",
+    ["Œufs", "Spaghettis", "filet de poulet", "Tomates cerises", "Crème fraîche"].map(ingredientKey), ["oeuf", "pate", "poulet", "tomate", "creme"]);
+  check("lait et lait de coco restent différents", splitByStock(["lait"], ["lait de coco"]).missing, ["lait"]);
+  check("frigo : ce qu'on peut cuisiner passe devant", deck({}, { stock: ["pâtes", "pesto"] })[0].id, "pesto");
+  check("frigo : un ingrédient facultatif ne bloque pas", ids(deck({ noShopping: true }, { stock: ["œufs"] })), ["omelette"]);
+  check("sans courses : rien de possible", deck({ noShopping: true }, { stock: ["sel"] }), []);
+  check("habitudes : un plat fréquent passe devant", deck({}, { often: ["raclette"] })[0].id, "raclette");
+  check("goûts : un plat souvent refusé recule",
+    ids(deck({}, { tastes: { pesto: { yes: 0, no: 6 }, tomate: { yes: 6, no: 0 } } }, DISHES.slice(0, 3))), ["tomate", "thonpates", "pesto"]);
+  check("goûts retenus après un vote", learnTastes({ pesto: { yes: 1, no: 0 } }, DISHES.slice(0, 2), [["pesto"], []]),
+    { pesto: { yes: 2, no: 1 }, tomate: { yes: 0, no: 2 } });
+  check("plat récent écarté", ids(deck({}, { often: ["pesto"], dinners: [{ date: "2026-03-08", dishId: "pesto" }] })).includes("pesto"), false);
+  check("plat habituel de retour après une semaine", deck({}, { often: ["pesto"], dinners: [{ date: "2026-03-01", dishId: "pesto" }] })[0].id, "pesto");
+  check("peu de choix : les récents reviennent, du plus ancien au plus récent",
+    ids(deck({}, { dinners: [{ date: "2026-03-09", dishId: "pesto" }, { date: "2026-03-07", dishId: "tomate" }] }, DISHES.slice(0, 3))),
+    ["thonpates", "tomate", "pesto"]);
+  const cooked = clearCooked({ stock: ["poulet", "riz", "carottes"], dinners: [{ date: day, items: ["carottes"] }, { date: "2026-03-09", items: ["poulet", "riz"] }] }, ["poulet", "carottes"], day);
+  check("après le repas : le frais cuisiné sort du frigo, une seule fois",
+    [cooked.removed, cooked.home.stock, clearCooked({ ...cooked.home, stock: ["poulet"] }, ["poulet"], day).removed], [["poulet"], ["riz", "carottes"], []]);
+  const small = DISHES.slice(0, 3);
+  check("le plus de oui gagne",
+    rankDishes(small, [["pesto", "tomate"], ["tomate"], ["thonpates", "tomate"]]).map((r) => [r.dish.id, r.yes]),
+    [["tomate", 3], ["pesto", 1], ["thonpates", 1]]);
+  check("aucun oui", rankDishes(small, [[], []]), []);
+  check("plats de départ : ids uniques et complets",
+    [new Set(DISHES.map((d) => d.id)).size === DISHES.length, DISHES.every((d) => d.items.length > 0 && d.minutes > 0)], [true, true]);
+
+  // Données enregistrées
+  check("données illisibles", [cleanHome(null), cleanHome([]), cleanHome({ members: 3 })], [null, null, null]);
+  const cleaned = cleanHome({
+    members: [{ id: "a", name: "A" }, null],
+    tasks: [task({ who: ["a", "zz"], turn: "zz" }), task({ every: "jamais" }), task({ due: "demain" })],
+  });
+  check("maison de la première version : complétée", [cleaned.stock, cleaned.often, cleaned.tastes, cleaned.askedHabits], [[], [], {}, false]);
+  check("données abîmées réparées", [cleaned.members.length, cleaned.tasks.length, cleaned.tasks[0].who, cleaned.tasks[0].turn, cleaned.log], [1, 1, ["a"], "a", []]);
+
+  document.getElementById("summary").textContent = failures
+    ? `${failures} échec(s) sur ${count} tests`
+    : `${count} tests réussis`;
+</script>
+</html>
